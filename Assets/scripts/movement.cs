@@ -22,9 +22,9 @@ public class Movement : MonoBehaviour
 
     [Header("Wall Jump")]
     public float wallJumpForce = 14f;
-    public float wallJumpHorizontalForce = 10f;
+    public float wallJumpHorizontalForce = 12f;
     public float wallCheckDistance = 0.15f;
-    public float wallJumpCooldown = 0.15f;
+    public float wallJumpCooldown = 0.25f;
 
     [Header("Dash")]
     public float dashSpeed = 20f;
@@ -48,13 +48,18 @@ public class Movement : MonoBehaviour
     private bool touchingRightWall;
 
     private bool isJumping;
+    private bool jumpPressed;
+
     private float jumpHoldTimer;
     private float wallJumpTimer;
+    private float wallJumpDirection;
 
     private void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
         playerCollider = GetComponent<Collider2D>();
+
+        rb.interpolation = RigidbodyInterpolation2D.Interpolate;
     }
 
     private void Update()
@@ -67,40 +72,26 @@ public class Movement : MonoBehaviour
             return;
         }
 
-        // WASD / Arrow input
         movementInput = new Vector2(
             Input.GetAxisRaw("Horizontal"),
             Input.GetAxisRaw("Vertical")
         );
 
-        // Prevent diagonal dash from being faster
         if (movementInput.magnitude > 1f)
-        {
             movementInput.Normalize();
-        }
 
         CheckGround();
         CheckWalls();
 
-        // Start jump
         if (Input.GetButtonDown("Jump"))
         {
-            if (isGrounded)
-            {
-                Jump();
-            }
-            else if (touchingLeftWall || touchingRightWall)
-            {
-                WallJump();
-            }
+            jumpPressed = true;
         }
 
-        // Release jump to stop gaining height
         if (Input.GetButtonUp("Jump"))
         {
             isJumping = false;
 
-            // Cut upward velocity for a shorter jump
             if (rb.velocity.y > 0f)
             {
                 rb.velocity = new Vector2(
@@ -110,74 +101,77 @@ public class Movement : MonoBehaviour
             }
         }
 
-        // Dash
         if (Input.GetKeyDown(KeyCode.LeftShift) &&
             canDash && !isDashing)
         {
             StartCoroutine(Dash());
         }
-
-        // Wall jump timer
-        if (wallJumpTimer > 0f)
-        {
-            wallJumpTimer -= Time.deltaTime;
-        }
     }
 
     private void FixedUpdate()
     {
-        if (!isDashing)
+        if (hp <= 0 || isDashing)
         {
-            Move();
-            ApplyGravity();
+            jumpPressed = false;
+            return;
+        }
 
-            // Apply extra upward force while holding jump
-            if (isJumping &&
-                Input.GetButton("Jump") &&
-                jumpHoldTimer < maxJumpHoldTime &&
-                rb.velocity.y > 0f)
+        if (wallJumpTimer > 0f)
+        {
+            wallJumpTimer -= Time.fixedDeltaTime;
+        }
+
+        if (jumpPressed)
+        {
+            if (isGrounded)
             {
-                rb.velocity += Vector2.up *
-                    jumpHoldForce * Time.fixedDeltaTime;
-
-                jumpHoldTimer += Time.fixedDeltaTime;
+                Jump();
             }
+            else if (touchingLeftWall || touchingRightWall)
+            {
+                WallJump();
+            }
+
+            jumpPressed = false;
+        }
+
+        Move();
+        ApplyGravity();
+
+        if (isJumping &&
+            Input.GetButton("Jump") &&
+            jumpHoldTimer < maxJumpHoldTime &&
+            rb.velocity.y > 0f)
+        {
+            rb.velocity += Vector2.up *
+                jumpHoldForce * Time.fixedDeltaTime;
+
+            jumpHoldTimer += Time.fixedDeltaTime;
         }
     }
 
-    // =========================================================
-    // MOVEMENT
-    // =========================================================
-
     private void Move()
     {
-        // Don't immediately cancel a wall jump
         if (wallJumpTimer > 0f)
             return;
 
         float targetSpeed = movementInput.x * moveSpeed;
-        float difference = targetSpeed - rb.velocity.x;
 
         float rate = Mathf.Abs(movementInput.x) > 0.01f
             ? acceleration
             : deceleration;
 
-        float movement = difference * rate * Time.fixedDeltaTime;
-
-        rb.velocity = new Vector2(
-            rb.velocity.x + movement,
-            rb.velocity.y
+        float newVelocityX = Mathf.MoveTowards(
+            rb.velocity.x,
+            targetSpeed,
+            rate * Time.fixedDeltaTime
         );
 
         rb.velocity = new Vector2(
-            Mathf.Clamp(rb.velocity.x, -moveSpeed, moveSpeed),
+            newVelocityX,
             rb.velocity.y
         );
     }
-
-    // =========================================================
-    // NORMAL JUMP
-    // =========================================================
 
     private void Jump()
     {
@@ -190,41 +184,26 @@ public class Movement : MonoBehaviour
         jumpHoldTimer = 0f;
     }
 
-    // =========================================================
-    // WALL JUMP
-    // =========================================================
-
     private void WallJump()
     {
-        float direction;
-
-        // Wall on left -> jump right
         if (touchingLeftWall)
-        {
-            direction = 1f;
-        }
-        // Wall on right -> jump left
+            wallJumpDirection = 1f;
         else
-        {
-            direction = -1f;
-        }
+            wallJumpDirection = -1f;
 
         rb.velocity = new Vector2(
-            direction * wallJumpHorizontalForce,
+            wallJumpDirection * wallJumpHorizontalForce,
             wallJumpForce
         );
 
-        // Allow variable height for wall jumps too
         isJumping = true;
         jumpHoldTimer = 0f;
 
-        // Prevent normal movement from immediately cancelling
         wallJumpTimer = wallJumpCooldown;
-    }
 
-    // =========================================================
-    // GROUND CHECK
-    // =========================================================
+        touchingLeftWall = false;
+        touchingRightWall = false;
+    }
 
     private void CheckGround()
     {
@@ -245,36 +224,30 @@ public class Movement : MonoBehaviour
         isGrounded = hit.collider != null;
     }
 
-    // =========================================================
-    // WALL CHECK
-    // =========================================================
-
     private void CheckWalls()
     {
         Bounds bounds = playerCollider.bounds;
         Vector2 center = bounds.center;
 
+        float distance = bounds.extents.x + wallCheckDistance;
+
         RaycastHit2D leftHit = Physics2D.Raycast(
             center,
             Vector2.left,
-            wallCheckDistance + bounds.extents.x,
+            distance,
             groundLayer
         );
 
         RaycastHit2D rightHit = Physics2D.Raycast(
             center,
             Vector2.right,
-            wallCheckDistance + bounds.extents.x,
+            distance,
             groundLayer
         );
 
         touchingLeftWall = leftHit.collider != null;
         touchingRightWall = rightHit.collider != null;
     }
-
-    // =========================================================
-    // GRAVITY
-    // =========================================================
 
     private void ApplyGravity()
     {
@@ -288,10 +261,6 @@ public class Movement : MonoBehaviour
         }
     }
 
-    // =========================================================
-    // DASH
-    // =========================================================
-
     private IEnumerator Dash()
     {
         isDashing = true;
@@ -299,11 +268,8 @@ public class Movement : MonoBehaviour
 
         Vector2 dashDirection = movementInput;
 
-        // No direction = dash right
         if (dashDirection.magnitude < 0.1f)
-        {
             dashDirection = Vector2.right;
-        }
 
         dashDirection.Normalize();
 
@@ -324,10 +290,6 @@ public class Movement : MonoBehaviour
         canDash = true;
     }
 
-    // =========================================================
-    // DEBUG
-    // =========================================================
-
     private void OnDrawGizmosSelected()
     {
         Collider2D col = GetComponent<Collider2D>();
@@ -337,7 +299,6 @@ public class Movement : MonoBehaviour
 
         Bounds bounds = col.bounds;
 
-        // Ground check
         Gizmos.color = Color.green;
 
         Vector3 groundStart = new Vector3(
@@ -351,7 +312,6 @@ public class Movement : MonoBehaviour
             groundStart + Vector3.down * groundCheckDistance
         );
 
-        // Wall checks
         Gizmos.color = Color.blue;
 
         Gizmos.DrawLine(

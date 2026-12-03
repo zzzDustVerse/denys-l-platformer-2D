@@ -1,22 +1,26 @@
-using System.Collections;
-using System.Collections.Generic;
+
 using UnityEngine;
 
 public class tyn : MonoBehaviour
 {
-    public GameObject gb;
+    private bool ruch = true;
+    public float odleglosc = 0f;
 
-    
-    // Start is called before the first frame update
-    void Start()
-    {
-        
-    }
-
-    // Update is called once per frame
     void Update()
     {
-        transform.position = (Camera.main.ScreenToWorldPoint(Input.mousePosition));
-        
+        if (Input.GetKeyDown(KeyCode.LeftShift)) 
+        {
+            ruch = !ruch;
+        }
+
+        if (ruch)
+        {
+            Vector3 mousePosition = Input.mousePosition;
+            mousePosition.z = odleglosc;
+
+            Vector3 worldPosition = Camera.main.ScreenToWorldPoint(mousePosition);
+
+            transform.position = worldPosition;
+        }
     }
 }
