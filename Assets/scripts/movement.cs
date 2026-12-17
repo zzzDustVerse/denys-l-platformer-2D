@@ -29,9 +29,9 @@ public class Movement : MonoBehaviour
 
     [Header("Wall Jump")]
     public float wallJumpForce = 14f;
-    public float wallJumpHorizontalForce = 10f;
+    public float wallJumpHorizontalForce = 12f;
     public float wallCheckDistance = 0.15f;
-    public float wallJumpCooldown = 0.15f;
+    public float wallJumpCooldown = 0.25f;
 
     [Header("Dash")]
     public float dashSpeed = 20f;
@@ -79,6 +79,7 @@ public class Movement : MonoBehaviour
     private float jumpBufferCounter;
     private float coyoteCounter;
     private float wallJumpTimer;
+    private float wallJumpDirection;
 
     // Sprite
     private Vector3 originalSpriteScale;
@@ -153,9 +154,9 @@ public class Movement : MonoBehaviour
     private void ReadInput()
     {
         movementInput = new Vector2(
-            Input.GetAxisRaw("Horizontal"),
-            Input.GetAxisRaw("Vertical")
-        );
+                    Input.GetAxisRaw("Horizontal"),
+                    Input.GetAxisRaw("Vertical")
+                );
 
         movementInput = Vector2.ClampMagnitude(movementInput, 1f);
 
@@ -215,9 +216,7 @@ public class Movement : MonoBehaviour
             return;
 
         float targetSpeed = movementInput.x * moveSpeed;
-
         float difference = targetSpeed - rb.velocity.x;
-
         float rate = Mathf.Abs(movementInput.x) > 0.01f
             ? acceleration
             : deceleration;
@@ -319,10 +318,10 @@ public class Movement : MonoBehaviour
 
     private void WallJump()
     {
-        float direction = touchingLeftWall ? 1f : -1f;
+        wallJumpDirection = touchingLeftWall ? 1f : -1f;
 
         rb.velocity = new Vector2(
-            direction * wallJumpHorizontalForce,
+            wallJumpDirection * wallJumpHorizontalForce,
             wallJumpForce
         );
 
@@ -357,7 +356,6 @@ public class Movement : MonoBehaviour
     // ==========================================
     // GROUND CHECK
     // ==========================================
-
     private void CheckGround()
     {
         Bounds bounds = playerCollider.bounds;
@@ -415,7 +413,6 @@ public class Movement : MonoBehaviour
 
         touchingLeftWall = false;
         touchingRightWall = false;
-
         float offset = 0.02f;
 
         foreach (float y in heights)
@@ -514,7 +511,6 @@ public class Movement : MonoBehaviour
                 ? Vector2.right
                 : Vector2.left;
         }
-
         dashDirection.Normalize();
 
         float oldGravity = rb.gravityScale;

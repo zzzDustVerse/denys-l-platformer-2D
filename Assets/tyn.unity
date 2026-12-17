@@ -8218,7 +8218,7 @@ GameObject:
   - component: {fileID: 1147820135}
   - component: {fileID: 1147820134}
   m_Layer: 0
-  m_Name: pixilart-sprite_0
+  m_Name: tutorial
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -10684,7 +10684,7 @@ GameObject:
   - component: {fileID: 1593008042}
   - component: {fileID: 1593008041}
   m_Layer: 0
-  m_Name: pixilart-sprite (1)_0
+  m_Name: tutorial2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -12536,7 +12536,7 @@ GameObject:
   - component: {fileID: 1850659777}
   - component: {fileID: 1850659776}
   m_Layer: 0
-  m_Name: pixilart-sprite (2)_0
+  m_Name: tutorial3
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -14119,7 +14119,7 @@ GameObject:
   - component: {fileID: 2136586558}
   - component: {fileID: 2136586560}
   m_Layer: 0
-  m_Name: caveRemasteredV7 (95)
+  m_Name: map
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
