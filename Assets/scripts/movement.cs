@@ -51,6 +51,9 @@ public class Movement : MonoBehaviour
     public LayerMask groundLayer;
     public float groundCheckDistance = 0.1f;
 
+    [Header("Sounds")]
+    public AudioSource DashSound;
+
     // Components
     private Rigidbody2D rb;
     private CapsuleCollider2D playerCollider;
@@ -154,9 +157,9 @@ public class Movement : MonoBehaviour
     private void ReadInput()
     {
         movementInput = new Vector2(
-                    Input.GetAxisRaw("Horizontal"),
-                    Input.GetAxisRaw("Vertical")
-                );
+            Input.GetAxisRaw("Horizontal"),
+            Input.GetAxisRaw("Vertical")
+        );
 
         movementInput = Vector2.ClampMagnitude(movementInput, 1f);
 
@@ -217,6 +220,7 @@ public class Movement : MonoBehaviour
 
         float targetSpeed = movementInput.x * moveSpeed;
         float difference = targetSpeed - rb.velocity.x;
+
         float rate = Mathf.Abs(movementInput.x) > 0.01f
             ? acceleration
             : deceleration;
@@ -325,7 +329,9 @@ public class Movement : MonoBehaviour
             wallJumpForce
         );
 
-        isJumping = true;
+        // Fixed wall jump power.
+        // Holding or releasing jump cannot change wall jump height.
+        isJumping = false;
         jumpHoldTimer = 0f;
 
         isWallJumping = true;
@@ -356,12 +362,12 @@ public class Movement : MonoBehaviour
     // ==========================================
     // GROUND CHECK
     // ==========================================
+
     private void CheckGround()
     {
         Bounds bounds = playerCollider.bounds;
 
         float rayLength = groundCheckDistance + 0.02f;
-
         float sideOffset = bounds.extents.x * 0.65f;
 
         Vector2 center = new Vector2(
@@ -413,6 +419,7 @@ public class Movement : MonoBehaviour
 
         touchingLeftWall = false;
         touchingRightWall = false;
+
         float offset = 0.02f;
 
         foreach (float y in heights)
@@ -503,6 +510,10 @@ public class Movement : MonoBehaviour
         isDashing = true;
         canDash = false;
 
+        // Play dash sound
+        if (DashSound != null)
+            DashSound.Play();
+
         Vector2 dashDirection = movementInput;
 
         if (dashDirection.sqrMagnitude < 0.01f)
@@ -511,6 +522,7 @@ public class Movement : MonoBehaviour
                 ? Vector2.right
                 : Vector2.left;
         }
+
         dashDirection.Normalize();
 
         float oldGravity = rb.gravityScale;
