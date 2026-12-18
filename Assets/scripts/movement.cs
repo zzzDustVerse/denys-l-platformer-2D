@@ -1,5 +1,4 @@
-﻿
-using UnityEngine;
+﻿using UnityEngine;
 using System.Collections;
 
 [RequireComponent(typeof(Rigidbody2D))]
@@ -13,7 +12,12 @@ public class Movement : MonoBehaviour
     [Header("Movement")]
     public float moveSpeed = 5f;
     public float acceleration = 35f;
-    public float deceleration = 45f;
+    public float deceleration = 55f;
+
+    [Range(0.1f, 1f)]
+    public float airControlMultiplier = 0.8f;
+
+    public float directionChangeMultiplier = 1.5f;
 
     [Header("Animation")]
     public Animator animator;
@@ -33,6 +37,11 @@ public class Movement : MonoBehaviour
     public float wallCheckDistance = 0.15f;
     public float wallJumpCooldown = 0.25f;
 
+    [Header("Wall Slide")]
+    public float wallSlideSpeed = 3f;
+    public float wallSlideAwaySpeed = 0.65f;
+    public float wallSlideAwayAcceleration = 18f;
+
     [Header("Dash")]
     public float dashSpeed = 20f;
     public float dashTime = 0.15f;
@@ -42,8 +51,10 @@ public class Movement : MonoBehaviour
     public bool enableDashEcho = true;
     public float echoSpawnInterval = 0.035f;
     public float echoLifetime = 0.3f;
+
     [Range(0f, 1f)]
     public float echoAlpha = 0.5f;
+
     public Color echoColor = new Color(0.2f, 0.8f, 1f, 1f);
     public int echoSortingOrderOffset = -1;
 
@@ -74,6 +85,7 @@ public class Movement : MonoBehaviour
     private bool isWallJumping;
     private bool touchingLeftWall;
     private bool touchingRightWall;
+    private bool isWallSliding;
     private bool facingRight = true;
     private bool isDead;
 
@@ -206,6 +218,7 @@ public class Movement : MonoBehaviour
 
         Move();
         ApplyGravity();
+        ApplyWallSlide();
         ApplyJumpHold();
     }
 
@@ -219,24 +232,26 @@ public class Movement : MonoBehaviour
             return;
 
         float targetSpeed = movementInput.x * moveSpeed;
-        float difference = targetSpeed - rb.velocity.x;
+
+        bool changingDirection =
+            Mathf.Abs(movementInput.x) > 0.01f &&
+            Mathf.Abs(rb.velocity.x) > 0.1f &&
+            Mathf.Sign(movementInput.x) != Mathf.Sign(rb.velocity.x);
+
+        float control = isGrounded ? 1f : airControlMultiplier;
 
         float rate = Mathf.Abs(movementInput.x) > 0.01f
-            ? acceleration
+            ? acceleration * (changingDirection ? directionChangeMultiplier : 1f)
             : deceleration;
 
-        float movement = difference * rate * Time.fixedDeltaTime;
-
-        float newVelocityX = rb.velocity.x + movement;
-
-        newVelocityX = Mathf.Clamp(
-            newVelocityX,
-            -moveSpeed,
-            moveSpeed
+        float newVelocityX = Mathf.MoveTowards(
+            rb.velocity.x,
+            targetSpeed,
+            rate * control * Time.fixedDeltaTime
         );
 
         rb.velocity = new Vector2(
-            newVelocityX,
+            Mathf.Clamp(newVelocityX, -moveSpeed, moveSpeed),
             rb.velocity.y
         );
     }
@@ -250,17 +265,18 @@ public class Movement : MonoBehaviour
         if (jumpBufferCounter <= 0f)
             return;
 
-        // Normal jump with coyote time
+        // Wall jump takes priority.
+        if (!isGrounded && (touchingLeftWall || touchingRightWall))
+        {
+            WallJump();
+            jumpBufferCounter = 0f;
+            return;
+        }
+
         if (isGrounded || coyoteCounter > 0f)
         {
             isWallJumping = false;
             Jump();
-            jumpBufferCounter = 0f;
-        }
-        // Wall jump
-        else if (touchingLeftWall || touchingRightWall)
-        {
-            WallJump();
             jumpBufferCounter = 0f;
         }
     }
@@ -279,10 +295,15 @@ public class Movement : MonoBehaviour
 
     private void ApplyJumpHold()
     {
-        if (!isJumping)
+        // Wall jumps cannot be charged.
+        if (isWallJumping)
+        {
+            isJumping = false;
+            jumpHoldTimer = 0f;
             return;
+        }
 
-        if (!jumpHeld)
+        if (!isJumping || !jumpHeld)
             return;
 
         if (jumpHoldTimer >= maxJumpHoldTime)
@@ -329,15 +350,16 @@ public class Movement : MonoBehaviour
             wallJumpForce
         );
 
-        // Fixed wall jump power.
-        // Holding or releasing jump cannot change wall jump height.
+        // Fixed wall jump height.
         isJumping = false;
+        jumpHeld = false;
         jumpHoldTimer = 0f;
 
         isWallJumping = true;
 
         wallJumpTimer = wallJumpCooldown;
         coyoteCounter = 0f;
+        isWallSliding = false;
     }
 
     // ==========================================
@@ -379,24 +401,15 @@ public class Movement : MonoBehaviour
         Vector2 right = center + Vector2.right * sideOffset;
 
         bool centerHit = Physics2D.Raycast(
-            center,
-            Vector2.down,
-            rayLength,
-            groundLayer
+            center, Vector2.down, rayLength, groundLayer
         );
 
         bool leftHit = Physics2D.Raycast(
-            left,
-            Vector2.down,
-            rayLength,
-            groundLayer
+            left, Vector2.down, rayLength, groundLayer
         );
 
         bool rightHit = Physics2D.Raycast(
-            right,
-            Vector2.down,
-            rayLength,
-            groundLayer
+            right, Vector2.down, rayLength, groundLayer
         );
 
         isGrounded = centerHit || leftHit || rightHit;
@@ -425,27 +438,19 @@ public class Movement : MonoBehaviour
         foreach (float y in heights)
         {
             Vector2 leftOrigin = new Vector2(
-                bounds.min.x - offset,
-                y
+                bounds.min.x - offset, y
             );
 
             Vector2 rightOrigin = new Vector2(
-                bounds.max.x + offset,
-                y
+                bounds.max.x + offset, y
             );
 
             RaycastHit2D leftHit = Physics2D.Raycast(
-                leftOrigin,
-                Vector2.left,
-                wallCheckDistance,
-                groundLayer
+                leftOrigin, Vector2.left, wallCheckDistance, groundLayer
             );
 
             RaycastHit2D rightHit = Physics2D.Raycast(
-                rightOrigin,
-                Vector2.right,
-                wallCheckDistance,
-                groundLayer
+                rightOrigin, Vector2.right, wallCheckDistance, groundLayer
             );
 
             if (leftHit.collider != null)
@@ -462,14 +467,39 @@ public class Movement : MonoBehaviour
 
     private void ApplyGravity()
     {
-        if (rb.velocity.y < 0f)
-        {
-            rb.gravityScale = fallMultiplier;
-        }
-        else
-        {
-            rb.gravityScale = 1f;
-        }
+        rb.gravityScale = rb.velocity.y < 0f
+            ? fallMultiplier
+            : 1f;
+    }
+
+    // ==========================================
+    // WALL SLIDE
+    // ==========================================
+
+    private void ApplyWallSlide()
+    {
+        bool touchingWall = touchingLeftWall || touchingRightWall;
+
+        isWallSliding = !isGrounded &&
+                        touchingWall &&
+                        rb.velocity.y < 0f &&
+                        wallJumpTimer <= 0f &&
+                        !isDashing;
+
+        if (!isWallSliding)
+            return;
+
+        float slideY = Mathf.Max(rb.velocity.y, -wallSlideSpeed);
+
+        float awayDirection = touchingLeftWall ? 1f : -1f;
+
+        float slideX = Mathf.MoveTowards(
+            rb.velocity.x,
+            awayDirection * wallSlideAwaySpeed,
+            wallSlideAwayAcceleration * Time.fixedDeltaTime
+        );
+
+        rb.velocity = new Vector2(slideX, slideY);
     }
 
     // ==========================================
@@ -510,7 +540,6 @@ public class Movement : MonoBehaviour
         isDashing = true;
         canDash = false;
 
-        // Play dash sound
         if (DashSound != null)
             DashSound.Play();
 
@@ -528,7 +557,6 @@ public class Movement : MonoBehaviour
         float oldGravity = rb.gravityScale;
 
         rb.gravityScale = 0f;
-
         rb.velocity = dashDirection * dashSpeed;
 
         if (enableDashEcho && playerSprite != null)
@@ -565,7 +593,6 @@ public class Movement : MonoBehaviour
         while (isDashing)
         {
             CreateEcho();
-
             yield return new WaitForSeconds(echoSpawnInterval);
         }
 
@@ -587,21 +614,15 @@ public class Movement : MonoBehaviour
             echo.AddComponent<SpriteRenderer>();
 
         echoRenderer.sprite = playerSprite.sprite;
-
         echoRenderer.flipX = playerSprite.flipX;
         echoRenderer.flipY = playerSprite.flipY;
 
-        echoRenderer.sortingLayerID =
-            playerSprite.sortingLayerID;
-
+        echoRenderer.sortingLayerID = playerSprite.sortingLayerID;
         echoRenderer.sortingOrder =
             playerSprite.sortingOrder + echoSortingOrderOffset;
 
-        echoRenderer.sharedMaterial =
-            playerSprite.sharedMaterial;
-
-        echoRenderer.maskInteraction =
-            playerSprite.maskInteraction;
+        echoRenderer.sharedMaterial = playerSprite.sharedMaterial;
+        echoRenderer.maskInteraction = playerSprite.maskInteraction;
 
         Color color = echoColor;
         color.a = echoAlpha;
@@ -616,7 +637,6 @@ public class Movement : MonoBehaviour
         SpriteRenderer echoRenderer)
     {
         float timer = 0f;
-
         Color color = echoRenderer.color;
 
         float lifetime = Mathf.Max(0.01f, echoLifetime);
@@ -625,13 +645,11 @@ public class Movement : MonoBehaviour
         {
             timer += Time.deltaTime;
 
-            float alpha = Mathf.Lerp(
+            color.a = Mathf.Lerp(
                 echoAlpha,
                 0f,
                 Mathf.Clamp01(timer / lifetime)
             );
-
-            color.a = alpha;
 
             echoRenderer.color = color;
 
@@ -652,7 +670,6 @@ public class Movement : MonoBehaviour
             return;
 
         isDead = true;
-
         isDashing = false;
         canDash = false;
 
@@ -690,6 +707,18 @@ public class Movement : MonoBehaviour
         acceleration = Mathf.Max(0f, acceleration);
         deceleration = Mathf.Max(0f, deceleration);
 
+        airControlMultiplier = Mathf.Clamp(
+            airControlMultiplier, 0.1f, 1f
+        );
+
+        directionChangeMultiplier = Mathf.Max(
+            0.1f, directionChangeMultiplier
+        );
+
+        wallSlideSpeed = Mathf.Max(0.1f, wallSlideSpeed);
+        wallSlideAwaySpeed = Mathf.Max(0f, wallSlideAwaySpeed);
+        wallSlideAwayAcceleration = Mathf.Max(0f, wallSlideAwayAcceleration);
+
         jumpForce = Mathf.Max(0f, jumpForce);
         jumpHoldForce = Mathf.Max(0f, jumpHoldForce);
         maxJumpHoldTime = Mathf.Max(0f, maxJumpHoldTime);
@@ -717,15 +746,13 @@ public class Movement : MonoBehaviour
 
     private void OnDrawGizmosSelected()
     {
-        CapsuleCollider2D col =
-            GetComponent<CapsuleCollider2D>();
+        CapsuleCollider2D col = GetComponent<CapsuleCollider2D>();
 
         if (col == null)
             return;
 
         Bounds bounds = col.bounds;
 
-        // Ground detection
         Gizmos.color = Color.green;
 
         float sideOffset = bounds.extents.x * 0.65f;
@@ -759,7 +786,6 @@ public class Movement : MonoBehaviour
             groundRight + Vector3.down * groundLength
         );
 
-        // Wall detection
         Gizmos.color = Color.blue;
 
         float offset = 0.02f;
